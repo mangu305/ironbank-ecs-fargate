@@ -1,0 +1,73 @@
+﻿image:
+  name: amazon/aws-cli:2.15.0
+  entrypoint: [""]
+
+stages:
+  - deploy
+
+variables:
+  CFN_STACK_NAME: "ironbank-fargate"
+  APPLICATION_NAME: "ironbank-app"
+
+before_script:
+  - echo "CI job running on $(uname -a)"
+  - aws --version
+  - aws sts get-caller-identity || true
+
+deploy:
+  stage: deploy
+  script:
+    # Require IRONBANK_IMAGE to be set - this is the main container image
+    - |
+      if [ -z "$IRONBANK_IMAGE" ]; then
+        echo "ERROR: IRONBANK_IMAGE is not set."
+        echo "Set the CI variable IRONBANK_IMAGE to the full Iron Bank image path."
+        echo "Example: registry1.dso.mil/ironbank/redhat/ubi/ubi8:latest"
+        exit 1
+      fi
+    - echo "Using Iron Bank image: $IRONBANK_IMAGE"
+    
+    # Deploy the CloudFormation stack
+    - |
+      aws cloudformation deploy \
+        --template-file cloudformation/generic-ironbank-fargate.yml \
+        --stack-name "${CFN_STACK_NAME}" \
+        --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
+        --parameter-overrides \
+          ApplicationName="${APPLICATION_NAME}" \
+          ImageUri="${IRONBANK_IMAGE}" \
+          ClusterName="${CLUSTER_NAME:-ironbank-cluster}" \
+          VpcId="${VPC_ID}" \
+          PrivateSubnets="${PRIVATE_SUBNETS}" \
+          TaskSecurityGroupIds="${TASK_SECURITY_GROUP_IDS}" \
+          TaskExecutionRoleArn="${TASK_EXECUTION_ROLE_ARN}" \
+          TaskRoleArn="${TASK_ROLE_ARN}" \
+          AlbListenerArn="${ALB_LISTENER_ARN}" \
+          ContainerPort="${CONTAINER_PORT:-8080}" \
+          DesiredCount="${DESIRED_COUNT:-2}" \
+          ContainerCpu="${CONTAINER_CPU:-1024}" \
+          ContainerMemory="${CONTAINER_MEMORY:-2048}" \
+          HealthCheckPath="${HEALTH_CHECK_PATH:-/health}" \
+          ListenerRulePathPattern="${LISTENER_RULE_PATH_PATTERN:-/*}" \
+          ListenerRulePriority="${LISTENER_RULE_PRIORITY:-100}" \
+          RepositoryCredentialsSecretArn="${REPO_CREDENTIALS_SECRET_ARN:-}" \
+          DatabaseEndpoint="${DATABASE_ENDPOINT:-}" \
+          DatabasePort="${DATABASE_PORT:-5432}" \
+          DatabaseName="${DATABASE_NAME:-}" \
+          DatabaseCredentialsSecretArn="${DATABASE_CREDENTIALS_SECRET_ARN:-}" \
+          DatabaseProxyEndpoint="${DATABASE_PROXY_ENDPOINT:-}" \
+          EfsFileSystemId="${EFS_FILESYSTEM_ID:-}" \
+          EfsAccessPointId="${EFS_ACCESS_POINT_ID:-}" \
+          ContainerDataPath="${CONTAINER_DATA_PATH:-/app/data}" \
+          EnvironmentVariables="${ENVIRONMENT_VARIABLES:-}" \
+          EbsVolumeId="${EBS_VOLUME_ID:-}"
+
+  # Optional: Add artifact collection
+  after_script:
+    - echo "Stack deployment completed for $APPLICATION_NAME"
+    - aws cloudformation describe-stacks --stack-name "${CFN_STACK_NAME}" --output table || true
+
+  only:
+    - main
+    - master
+    - /^release\/.*$/

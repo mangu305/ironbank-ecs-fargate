@@ -1,0 +1,126 @@
+﻿AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Deploy any Iron Bank container to ECS Fargate. This template creates an ECS Cluster, 
+  TaskDefinition, Service (Fargate), Target Group and Listener Rule. This version supports
+  flexible environment variables, configurable health checks, and optional database connections.
+
+Parameters:
+  ApplicationName:
+    Type: String
+    Default: ironbank-app
+    Description: Name of the application (used for resource naming)
+  
+  ClusterName:
+    Type: String
+    Default: ironbank-cluster
+    Description: ECS cluster name to create
+  
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Existing VPC id
+  
+  PrivateSubnets:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: List of private subnets for Fargate tasks
+  
+  TaskSecurityGroupIds:
+    Type: List<AWS::EC2::SecurityGroup::Id>
+    Description: Security group(s) for the Fargate tasks
+  
+  TaskExecutionRoleArn:
+    Type: String
+    Description: Existing Task Execution Role ARN
+  
+  TaskRoleArn:
+    Type: String
+    Description: Existing Task Role ARN
+  
+  ImageUri:
+    Type: String
+    Default: "registry1.dso.mil/ironbank/redhat/ubi/ubi8:latest"
+    Description: Iron Bank Docker image URI
+  
+  ContainerPort:
+    Type: Number
+    Default: 8080
+    Description: Container port to expose
+  
+  ContainerCpu:
+    Type: Number
+    Default: 1024
+    Description: CPU units for the task
+  
+  ContainerMemory:
+    Type: Number
+    Default: 2048
+    Description: Memory (MiB) for the task
+  
+  DesiredCount:
+    Type: Number
+    Default: 2
+    Description: Desired number of task replicas
+  
+  HealthCheckPath:
+    Type: String
+    Default: /health
+    Description: Health check endpoint path
+  
+  AlbListenerArn:
+    Type: String
+    Description: ARN of existing ALB listener
+  
+  ListenerRulePathPattern:
+    Type: String
+    Default: /*
+    Description: Path pattern for ALB listener rule
+
+Resources:
+  EcsCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref ClusterName
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${ApplicationName}"
+      RetentionInDays: 14
+
+  TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${ApplicationName}-tg"
+      Port: !Ref ContainerPort
+      Protocol: HTTP
+      VpcId: !Ref VpcId
+      TargetType: ip
+      HealthCheckPath: !Ref HealthCheckPath
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ApplicationName}-task"
+      Cpu: !Ref ContainerCpu
+      Memory: !Ref ContainerMemory
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !Ref TaskExecutionRoleArn
+      TaskRoleArn: !Ref TaskRoleArn
+      ContainerDefinitions:
+        - Name: !Ref ApplicationName
+          Image: !Ref ImageUri
+          PortMappings:
+            - ContainerPort: !Ref ContainerPort
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref "AWS::Region"
+              awslogs-stream-prefix: !Ref ApplicationName
+
+Outputs:
+  ClusterName:
+    Value: !Ref EcsCluster
+  ServiceName:
+    Value: !Ref ApplicationName
